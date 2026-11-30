@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--grant <USER>` on `lox config add --type virtual-input` and `lox config add-virtual-in`.
 
 ### Fixed
+- `lox config ls`, `download` and `pull` no longer ignore program versions the Miniserver stores in `/prog` as a bare `sps_<version>_<timestamp>.LoxCC`. Previously the newest ZIP was treated as the latest config even when newer `.LoxCC` versions existed, so `patch`, `push`, `upload`, `push-http` and `restore --force` could build a deployment from an outdated program. `ls` shows the container format; deployment commands now refuse with a clear error when the newest version is a bare `.LoxCC` instead of falling back to an older ZIP.
 - `lox sim`: OffDelay now honors Reset in both evaluators, cancels pending expiry, and preserves trigger/reset wiring regardless of XML connector order.
 - JSON output flags now apply to argument-parsing errors as well as runtime errors; parser errors retain exit code 2 and help/version remain normal successful output.
 - Reject unsupported `--dry-run` operations before startup or mutation, even with `--force` or `--write`; retain supported planners and audited read-only commands without cache or telemetry writes.

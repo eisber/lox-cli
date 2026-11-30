@@ -276,7 +276,8 @@ fn roundtrip(bytes: &[u8]) -> Result<Vec<u8>, ArchiveError> {
   optional serde_json; default Core dependencies remain unchanged.
 
 - `backup_catalog::{parse_backup_name, parse_backup_listing, BackupInfo}`:
-  pure owned observations of the existing case-sensitive backup filename and
+  pure owned observations of the existing case-sensitive backup filename
+  (`sps_<version>_<timestamp>.zip` or a bare `.LoxCC`) and
   permissive FTP LIST profile. Invalid rows are omitted, duplicate rows retained,
   and raw timestamps sorted lexically descending with stable ties. Timestamps
   have at least fourteen ASCII digits, not calendar validation or an exact length.

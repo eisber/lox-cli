@@ -24,7 +24,7 @@ where
     Err(last_err.expect("retry loop must execute at least once"))
 }
 
-/// Parsed backup filename: sps_<version>_<timestamp>.zip
+/// Parsed program version filename: sps_<version>_<timestamp>.zip or .LoxCC
 #[derive(Debug, Clone)]
 pub struct BackupInfo {
     pub filename: String,
@@ -50,6 +50,16 @@ impl BackupInfo {
             self.timestamp.clone()
         }
     }
+
+    /// Container the Miniserver stored this version in: a backup ZIP with
+    /// compiled sidecars, or a bare LoxCC holding only the program.
+    pub fn format(&self) -> &'static str {
+        if self.filename.ends_with(".LoxCC") {
+            "loxcc"
+        } else {
+            "zip"
+        }
+    }
 }
 
 /// Parse a backup filename like "sps_194_20260308182256.zip"
@@ -72,7 +82,7 @@ impl From<lox_core::backup_catalog::BackupInfo> for BackupInfo {
     }
 }
 
-/// Connect to the Miniserver FTP and list backup ZIPs in /prog/.
+/// Connect to the Miniserver FTP and list program versions (ZIP or bare LoxCC) in /prog/.
 pub fn list_backups(cfg: &Config) -> Result<Vec<BackupInfo>> {
     let host = ftp_host(cfg);
     let listing = ftp_with_retry(|| {
@@ -303,6 +313,16 @@ mod tests {
         assert!(parse_backup_name("sps_abc_20260308.zip", 0).is_none());
         assert!(parse_backup_name("sps_194_short.zip", 0).is_none());
         assert!(parse_backup_name("sps_194_20260308182256.tar", 0).is_none());
+    }
+
+    #[test]
+    fn test_parse_backup_name_bare_loxcc() {
+        let info = parse_backup_name("sps_0283_20261113132553.LoxCC", 1).unwrap();
+        assert_eq!(info.version, 283);
+        assert_eq!(info.formatted_date(), "2026-11-13 13:25:53");
+        assert_eq!(info.format(), "loxcc");
+        let zip = parse_backup_name("sps_0254_20250903175544.zip", 1).unwrap();
+        assert_eq!(zip.format(), "zip");
     }
 
     #[test]

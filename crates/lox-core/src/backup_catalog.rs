@@ -11,12 +11,16 @@ pub struct BackupInfo {
     pub size: u64,
 }
 
-/// Observe a case-sensitive `sps_<u32>_<timestamp>.zip` filename.
+/// Observe a case-sensitive `sps_<u32>_<timestamp>.zip` or `.LoxCC` filename.
 ///
+/// A Miniserver stores a program version in `/prog` either as a ZIP or as a
+/// bare `.LoxCC`; both are program versions and either can be the newest.
 /// Timestamps contain at least fourteen ASCII digits, with no calendar validation
 /// or upper length bound. The original filename and full timestamp are retained.
 pub fn parse_backup_name(name: &str, size: u64) -> Option<BackupInfo> {
-    let stem = name.strip_suffix(".zip")?;
+    let stem = name
+        .strip_suffix(".zip")
+        .or_else(|| name.strip_suffix(".LoxCC"))?;
     let parts: Vec<&str> = stem.splitn(3, '_').collect();
     if parts.len() != 3 || parts[0] != "sps" {
         return None;
@@ -48,7 +52,7 @@ pub fn parse_backup_listing(listing: &[String]) -> Vec<BackupInfo> {
             continue;
         }
         let name = fields.last().unwrap();
-        if !name.ends_with(".zip") || !name.starts_with("sps_") {
+        if !(name.ends_with(".zip") || name.ends_with(".LoxCC")) || !name.starts_with("sps_") {
             continue;
         }
         let size = fields
@@ -107,6 +111,48 @@ mod tests {
             [0, 0, 42, 0, 17]
         );
         assert!(got.iter().all(|b| b.filename == name));
+    }
+
+    #[test]
+    fn bare_loxcc_program_versions_are_listed_with_zip_backups() {
+        let info = parse_backup_name("sps_0283_20261113132553.LoxCC", 7).unwrap();
+        assert_eq!(info.filename, "sps_0283_20261113132553.LoxCC");
+        assert_eq!(info.version, 283);
+        assert_eq!(info.timestamp, "20261113132553");
+        for invalid in [
+            "sps_7_20260101120000.loxcc",
+            "sps_7_20260101120000.LOXCC",
+            "sps0.LoxCC",
+            "Emergency.LoxCC",
+        ] {
+            assert!(parse_backup_name(invalid, 0).is_none(), "{invalid}");
+        }
+
+        // /prog of a Miniserver whose newest ZIP is five versions behind.
+        let listing = [
+            "sps_0240_20240524150354.zip",
+            "sps_0249_20241031145154.LoxCC",
+            "sps_0250_20250125162609.zip",
+            "sps_0252_20250329021339.LoxCC",
+            "sps_0254_20250903175544.zip",
+            "sps_0259_20251215021254.LoxCC",
+            "sps_0267_20260427021342.LoxCC",
+            "sps_0274_20261101133511.LoxCC",
+            "sps_0283_20261113132553.LoxCC",
+            "Emergency.LoxCC",
+            "permissions.bin",
+            "Music.json",
+            "Default.Loxone",
+        ]
+        .map(|name| format!("-rw-r--r-- 1 0 0 1024 Jan 01 00:00 {name}"));
+        let got = parse_backup_listing(&listing);
+        assert_eq!(
+            got.iter().map(|b| b.version).collect::<Vec<_>>(),
+            [283, 274, 267, 259, 254, 252, 250, 249, 240]
+        );
+        assert_eq!(got[0].filename, "sps_0283_20261113132553.LoxCC");
+        assert_eq!(got[4].filename, "sps_0254_20250903175544.zip");
+        assert!(got.iter().all(|b| b.size == 1024));
     }
 
     #[test]
