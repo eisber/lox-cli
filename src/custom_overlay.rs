@@ -19,6 +19,24 @@ pub struct Snapshot {
     pub source_archive: Vec<u8>,
 }
 
+impl Snapshot {
+    /// Deployments are rebuilt from a backup ZIP and its compiled sidecars.
+    /// A bare `.LoxCC` has none, and an older ZIP is not a substitute for it.
+    pub fn require_zip_template(&self) -> Result<()> {
+        if is_zip(&self.source_archive) {
+            return Ok(());
+        }
+        bail!(
+            "The newest program on the Miniserver ({}) is a bare .LoxCC, not a backup ZIP. lox needs the LoxAPP3.json and permissions.bin of that exact version to build a deployment and will not fall back to an older ZIP. No config was uploaded. Save and deploy with Loxone Config.",
+            self.filename
+        );
+    }
+}
+
+fn is_zip(data: &[u8]) -> bool {
+    data.starts_with(b"PK")
+}
+
 /// Two identical observations catch changes during acquisition, not changes after it.
 /// FTP has no evidenced atomic snapshot or conditional deployment operation.
 pub fn acquire(cfg: &Config) -> Result<Snapshot> {
@@ -54,6 +72,9 @@ fn acquire_with(mut capture: impl FnMut() -> Result<Capture>) -> Result<Snapshot
     let xml = merge_overlays(&base, &overlays)?;
     let effective_archive = if overlays.is_empty() {
         archive.clone()
+    } else if !is_zip(&archive) {
+        // A bare .LoxCC has no container to preserve: the snapshot is the merged program.
+        loxcc::compress_loxcc(&xml)
     } else {
         loxcc::repack_snapshot_zip(&archive, &xml)?
     };
@@ -206,6 +227,7 @@ pub fn prepare(cfg: &Config, path: &Path, local: &[u8]) -> Result<Prepared> {
 }
 
 fn prepare_with_base(base: Option<&[u8]>, local: &[u8], live: Snapshot) -> Result<Prepared> {
+    live.require_zip_template()?;
     runtime_overlay::validate_document(local).map_err(overlay_error)?;
     let xml = if let Some(base) = base {
         three_way(base, local, &live.xml)?
@@ -550,6 +572,56 @@ mod tests {
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut zip.by_name("unrelated.bin").unwrap(), &mut bytes).unwrap();
         assert_eq!(bytes, [0, 255, 7]);
+    }
+
+    fn bare_snapshot(xml: &[u8], overlays: BTreeMap<String, Vec<u8>>) -> Snapshot {
+        let capture = (
+            "sps_2_20260201120000.LoxCC".into(),
+            loxcc::compress_loxcc(xml),
+            overlays,
+        );
+        acquire_with(|| Ok(capture.clone())).unwrap()
+    }
+
+    #[test]
+    fn bare_loxcc_program_is_acquired_without_a_zip_container() {
+        let xml = config("literal\r\nattribute", "unchanged");
+        let result = bare_snapshot(&xml, BTreeMap::new());
+        assert_eq!(result.filename, "sps_2_20260201120000.LoxCC");
+        assert_eq!(result.xml, xml);
+        assert_eq!(result.archive, loxcc::compress_loxcc(&xml));
+        assert_eq!(result.archive, result.source_archive);
+
+        let merged = bare_snapshot(&config("old", "keep"), overlay(A, &control(A, "App")));
+        assert_eq!(merged.xml, config("App", "keep"));
+        assert_eq!(
+            loxcc::decompress_loxcc(&merged.archive).unwrap(),
+            merged.xml
+        );
+        assert_eq!(
+            loxcc::decompress_loxcc(&merged.source_archive).unwrap(),
+            config("old", "keep")
+        );
+    }
+
+    #[test]
+    fn deployment_from_bare_loxcc_is_refused_instead_of_using_an_older_zip() {
+        let base = config("old", "keep");
+        assert!(
+            snapshot(&base, BTreeMap::new())
+                .require_zip_template()
+                .is_ok()
+        );
+        let live = bare_snapshot(&base, BTreeMap::new());
+        for error in [
+            live.require_zip_template().unwrap_err(),
+            prepare_with_base(None, &base, live.clone()).unwrap_err(),
+            prepare_with_base(Some(&base), &config("local", "keep"), live.clone()).unwrap_err(),
+        ] {
+            let message = error.to_string();
+            assert!(message.contains("sps_2_20260201120000.LoxCC"), "{message}");
+            assert!(message.contains("No config was uploaded"), "{message}");
+        }
     }
 
     #[test]

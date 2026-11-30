@@ -508,19 +508,24 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
                             "filename": b.filename,
                             "version": b.version,
                             "date": b.formatted_date(),
+                            "format": b.format(),
                             "size": b.size,
                         })
                     })
                     .collect();
                 println!("{}", serde_json::to_string_pretty(&arr)?);
             } else {
-                println!("  {:<4} {:<8} {:<22} Size", "#", "Version", "Date");
+                println!(
+                    "  {:<4} {:<8} {:<22} {:<7} Size",
+                    "#", "Version", "Date", "Format"
+                );
                 for (i, b) in backups.iter().enumerate() {
                     println!(
-                        "  {:<4} {:<8} {:<22} {} KB{}",
+                        "  {:<4} {:<8} {:<22} {:<7} {} KB{}",
                         i + 1,
                         b.version,
                         b.formatted_date(),
+                        b.format(),
                         b.size / 1024,
                         if i == 0 { "  (latest)" } else { "" }
                     );
@@ -1128,6 +1133,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
 
             // Download current config
             let initial = custom_overlay::acquire(&cfg)?;
+            initial.require_zip_template()?;
             let xml = initial.xml;
             let mut patched = xml.clone();
 
@@ -1170,6 +1176,7 @@ pub fn cmd_config(ctx: &RunContext, action: ConfigCmd) -> Result<()> {
 
             // Repack and upload
             let live = custom_overlay::acquire(&cfg)?;
+            live.require_zip_template()?;
             let patched = custom_overlay::three_way(&xml, &patched, &live.xml)?;
             let new_zip = loxcc::repack_zip(&live.source_archive, &patched)?;
             let upload_name = &live.filename;

@@ -2226,7 +2226,7 @@ with connector layout and an authoritative Loxone PicoC runtime API contract.
 ## Config Management
 
 ```bash
-lox config download                        # download latest config ZIP via FTP
+lox config download                        # download latest config (ZIP or bare .LoxCC) via FTP
 lox config download --extract              # download + decompress to .Loxone XML
 lox config download --save-as config.zip   # custom output filename
 lox config ls                              # list all configs on the Miniserver
